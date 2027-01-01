@@ -9,6 +9,7 @@ build
 .cache
 .vite
 *.tsbuildinfo
+**/*.tsbuildinfo
 
 # Local runtime data
 data/
@@ -29,3 +30,16 @@ Thumbs.db
 .idea
 .git
 .gitignore
+
+# Keep database files, SQLite journals and user exports outside all build stages.
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.db3
+**/*.db3-*
+**/*.snapshot
+**/*.sqlite.bak
+**/.applybase-copy-*

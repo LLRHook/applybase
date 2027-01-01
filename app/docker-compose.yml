@@ -1,6 +1,8 @@
 services:
   app:
     build: .
+    # Override these on Linux when the owner of ./data has different IDs.
+    user: "${TRACKER_UID:-1000}:${TRACKER_GID:-1000}"
     ports:
       - "127.0.0.1:44455:44455"
     volumes:

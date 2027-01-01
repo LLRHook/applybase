@@ -17,7 +17,39 @@ With Docker Compose and a local `.env` file, run `docker compose up --build` fro
 
 ## Keep a recovery copy
 
-For full recovery, use a SQLite snapshot tool or stop all processes using the database and preserve the database together with any matching journal or WAL files. Keep the copy private, outside the checkout and container build context. Verify a copy in a separate directory before relying on it. Keep the matching app version and lockfile. If an upgrade fails, keep the original untouched and test recovery on a separate copy.
+The final image runs compiled code as a non-root user. It checks `/api/health`
+and includes the migration SQL and snapshot command. The default UID and GID
+are both 1000. On Linux, set `TRACKER_UID` and `TRACKER_GID` to the IDs of the
+local account that can write your data folder and any existing database and
+journal files. Check the permissions on a copy before upgrading an existing
+root-owned installation.
+
+## Full SQLite snapshot
+
+Use Node 24 and an existing private directory **outside the checkout**. The
+example paths are relative to `app`. Choose a new destination each time.
+
+```sh
+npm run snapshot -- create data/jobsearch.db ../../../private/first.db
+npm run snapshot -- verify ../../../private/first.db
+```
+
+The command accepts explicit local files from Applybase or JobStuff. It ignores
+`DATABASE_PATH` and never starts a server. SQLite includes committed changes
+still in the write-ahead log. A busy database can delay the copy, so pause
+writers before migrating. The command checks integrity and foreign keys and
+reports only application and event counts. A verified copy appears at a new
+filename using a hard link on the destination disk. Choose a local filesystem
+supporting hard links. An existing destination or matching journal stops the
+command. No original file is replaced.
+
+Keep snapshots private. They include every stored table and field, including
+notes, pay and settings, in plain SQLite. External files such as a résumé,
+documents and environment configuration need their own backups. Keep the
+matching app version and lockfile. Verify the snapshot, then make another
+working copy in an empty directory and try the matching app against that copy.
+Keep the original database and backup untouched. Opening a copy with a newer
+app may migrate it.
 
 ## Optional local application transfer
 
