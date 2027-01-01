@@ -98,7 +98,7 @@ export function App() {
             </NavLink>
           ))}
         </div>
-        <div className="p-3 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-400 dark:text-gray-500">
+        <div className="p-3 border-t border-gray-200 dark:border-gray-700 text-xs text-gray-600 dark:text-gray-300">
           Press <kbd className="px-1 py-0.5 bg-gray-100 dark:bg-gray-700 rounded text-[10px]">N</kbd> to add new
         </div>
       </nav>

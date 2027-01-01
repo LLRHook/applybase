@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "tsx scripts/dev.ts",
     "build": "npm run build -w @jobsearch/shared && npm run build -w @jobsearch/server && npm run build -w @jobsearch/client",
-    "test": "node --import tsx --test --test-concurrency=1 packages/server/test/tracking.test.ts packages/server/test/transfer.test.ts packages/server/test/snapshot.test.mjs",
+    "test": "node --import tsx --test --test-concurrency=1 packages/server/test/tracking.test.ts packages/server/test/transfer.test.ts packages/server/test/snapshot.test.mjs packages/client/test/shortlist.test.ts",
     "snapshot": "node scripts/snapshot.mjs",
     "transfer": "tsx packages/server/src/transfer.ts",
     "seed": "tsx scripts/seed.ts",

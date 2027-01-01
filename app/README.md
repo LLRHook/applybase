@@ -11,6 +11,17 @@ Track applications and review follow-ups locally. Use **Node.js 24** with npm. R
 
 In **Follow-ups**, review overdue and current reminders. Snooze moves a reminder to tomorrow on the browser’s calendar. Clear marks it done and keeps the application. Change its date or uncheck Done on the application detail page. The dashboard previews five entries and links to the full inbox.
 
+## Review a Jobber shortlist
+
+In JobberTheHunt, pin up to three public listings, open **Compare**, and choose **Save shortlist**. In Applybase, open **Add Application → Open a Jobber shortlist** and select that JSON file. The preview stays in the tab. Jobber shortlists are a distinct format from the application transfers below.
+
+- **Use this role** copies the title, employer, link and work arrangement into a draft. Inspect each field. Links saved from a local development catalog only work on the same host and port.
+- Confirm that you already applied before recording a tracker entry. Duplicate checks still run. Changing the title, employer or URL clears the confirmation.
+- Posted pay and interview estimates stay in the preview. Verify pay period and currency before entering any amounts.
+- **Clear draft** returns to the ordinary form. Closing the page discards the preview. Keep the file private if you want to review it later.
+
+The reader accepts up to three roles and 32 KiB in `jobber.shortlist` version 1. It does not visit the links, scrape pages, send applications or write a record on import.
+
 ## Docker on a local machine
 
 With Docker Compose and a local `.env` file, run `docker compose up --build` from `app`. For a new installation, copy `.env.example` to `.env` if this file does not exist yet. Open http://127.0.0.1:44455. The server applies migrations to the database in the mounted data directory. Startup never imports sample applications. If you already have a database, make a backup first.

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { jobsApi } from "../api/jobs.api.ts";
@@ -8,6 +8,22 @@ import { toast } from "sonner";
 import { CompanyLogo } from "../components/ui/CompanyLogo.tsx";
 import { FOUND_VIA_SOURCES, SOURCE_LABELS, SALARY_CURRENCIES } from "@jobsearch/shared";
 import { parseResumeVariants, formatResumeLabel } from "../lib/resume-variants.ts";
+import { Shortlist } from "../components/Shortlist.tsx";
+import { draftFields, type RoleDraft } from "../lib/shortlist.ts";
+
+const emptyForm = {
+  title: "",
+  employer: "",
+  jobUrl: "",
+  location: "",
+  remote: false,
+  resumeUsed: "",
+  foundVia: "",
+  salaryMin: "",
+  salaryMax: "",
+  salaryCurrency: "USD",
+  companyNotes: "",
+};
 
 const SOURCE_OPTIONS = [
   { value: "", label: "Where did you find this?" },
@@ -28,19 +44,10 @@ export function AddApplication() {
     { value: "", label: "Select resume..." },
     ...resumeVariants.map((v) => ({ value: v, label: formatResumeLabel(v) })),
   ];
-  const [form, setForm] = useState({
-    title: "",
-    employer: "",
-    jobUrl: "",
-    location: "",
-    remote: false,
-    resumeUsed: "",
-    foundVia: "",
-    salaryMin: "",
-    salaryMax: "",
-    salaryCurrency: "USD",
-    companyNotes: "",
-  });
+  const [form, setForm] = useState(emptyForm);
+  const [draft, setDraft] = useState<RoleDraft | null>(null);
+  const [applied, setApplied] = useState(false);
+  const titleInput = useRef<HTMLInputElement>(null);
 
   const scrapeMutation = useMutation({
     mutationFn: (u: string) => jobsApi.scrapeUrl(u),
@@ -85,9 +92,23 @@ export function AddApplication() {
   const checkFailed = samePosting && duplicateCheck.isError;
   const busy = createMutation.isPending || duplicateCheck.isPending;
 
+  function chooseRole(role: RoleDraft | null) {
+    if (busy || scrapeMutation.isPending) return;
+    const initial = draft ? { ...emptyForm, ...draftFields(draft) } : emptyForm;
+    const edited = (Object.keys(initial) as Array<keyof typeof initial>).some((key) => initial[key] !== form[key]);
+    if ((edited || url || applied) && !window.confirm("Replace your unsaved form?")) return;
+    duplicateCheck.reset();
+    scrapeMutation.reset();
+    setApplied(false);
+    setUrl("");
+    setDraft(role);
+    setForm(role ? { ...emptyForm, ...draftFields(role) } : emptyForm);
+    titleInput.current?.focus();
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy || scrapeMutation.isPending) return;
+    if (busy || scrapeMutation.isPending || (draft && !applied)) return;
     if (!duplicate && !checkFailed) {
       const { jobUrl, title, employer } = form;
       try {
@@ -117,58 +138,84 @@ export function AddApplication() {
     <div className="max-w-2xl">
       <h2 className="text-xl font-bold mb-6">Add Application</h2>
 
-      {/* URL Scraper */}
-      <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4 mb-6">
-        <label className={labelClass}>Paste Job URL</label>
-        <div className="flex gap-2">
-          <input
-            type="url"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://company.com/careers/senior-engineer"
-            className={inputClass}
-          />
-          <button
-            onClick={handleScrape}
-            disabled={!url || busy || scrapeMutation.isPending}
-            className="px-4 py-2 bg-gray-800 dark:bg-gray-600 text-white rounded text-sm font-medium hover:bg-gray-900 dark:hover:bg-gray-500 disabled:opacity-50 flex-shrink-0"
-          >
-            {scrapeMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : "Scrape"}
+      <Shortlist busy={busy || scrapeMutation.isPending} select={chooseRole} />
+
+      {draft ? (
+        <div className="mb-5 rounded-lg border border-blue-300 bg-blue-50 p-4 text-sm text-blue-950 [overflow-wrap:anywhere]">
+          <p className="font-semibold">Draft from Jobber · {draft.title} at {draft.employer}</p>
+          <p>{draft.postedPay} · Check the currency and pay period before entering a salary.</p>
+          <p className="mt-2">{draft.interviewTime}</p>
+          <p>{draft.question}</p>
+          <button type="button" disabled={busy} onClick={() => chooseRole(null)} className="mt-2 min-h-11 underline">
+            Clear draft
           </button>
         </div>
-        {scrapeMutation.isSuccess && (
-          <p className="text-xs text-green-600 dark:text-green-400 mt-1">Auto-filled from URL</p>
-        )}
-      </div>
+      ) : (
+        <>
+          <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4 mb-6">
+            <label htmlFor="entry-url" className={labelClass}>Paste Job URL</label>
+            <div className="flex gap-2">
+              <input
+                type="url"
+                id="entry-url"
+              value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder="https://company.com/careers/senior-engineer"
+                className={inputClass}
+              />
+              <button
+                onClick={handleScrape}
+                disabled={!url || busy || scrapeMutation.isPending}
+                className="px-4 py-2 bg-gray-800 dark:bg-gray-600 text-white rounded text-sm font-medium hover:bg-gray-900 dark:hover:bg-gray-500 disabled:opacity-50 flex-shrink-0"
+              >
+                {scrapeMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : "Scrape"}
+              </button>
+            </div>
+            {scrapeMutation.isSuccess && (
+              <p className="text-xs text-green-600 dark:text-green-400 mt-1">Auto-filled from URL</p>
+            )}
+          </div>
 
-      {/* Company logo preview after scrape */}
-      {scrapeMutation.isSuccess && form.employer && (
-        <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4 mb-6 flex items-center gap-3">
-          <CompanyLogo employer={form.employer} />
-          {form.title && <span className="text-sm text-gray-500 dark:text-gray-400">- {form.title}</span>}
-        </div>
+          {/* Company logo preview after scrape */}
+          {scrapeMutation.isSuccess && form.employer && (
+            <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4 mb-6 flex items-center gap-3">
+              <CompanyLogo employer={form.employer} />
+              {form.title && <span className="text-sm text-gray-500 dark:text-gray-400">- {form.title}</span>}
+            </div>
+          )}
+
+        </>
       )}
 
       {/* Application Form */}
       <form onSubmit={handleSubmit} className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4">
         <fieldset disabled={busy} className="space-y-4 min-w-0">
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className={labelClass}>Job Title *</label>
+            <label htmlFor="entry-title" className={labelClass}>Job Title *</label>
             <input
               required
+              id="entry-title"
+              ref={titleInput}
               value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
+              onChange={(e) => {
+                setApplied(false);
+                setForm({ ...form, title: e.target.value });
+              }}
               className={inputClass}
               placeholder="Senior Backend Engineer"
             />
           </div>
           <div>
-            <label className={labelClass}>Company *</label>
+            <label htmlFor="entry-employer" className={labelClass}>Company *</label>
             <input
               required
+              id="entry-employer"
               value={form.employer}
-              onChange={(e) => setForm({ ...form, employer: e.target.value })}
+              onChange={(e) => {
+                setApplied(false);
+                setForm({ ...form, employer: e.target.value });
+              }}
               className={inputClass}
               placeholder="Stripe"
             />
@@ -176,21 +223,26 @@ export function AddApplication() {
         </div>
 
         <div>
-          <label className={labelClass}>Job URL *</label>
+          <label htmlFor="entry-jobUrl" className={labelClass}>Job URL *</label>
           <input
             required
             type="url"
+            id="entry-jobUrl"
             value={form.jobUrl}
-            onChange={(e) => setForm({ ...form, jobUrl: e.target.value })}
+            onChange={(e) => {
+              setApplied(false);
+              setForm({ ...form, jobUrl: e.target.value });
+            }}
             className={inputClass}
             placeholder="https://..."
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className={labelClass}>Location</label>
+            <label htmlFor="entry-location" className={labelClass}>Location</label>
             <input
+              id="entry-location"
               value={form.location}
               onChange={(e) => setForm({ ...form, location: e.target.value })}
               className={inputClass}
@@ -210,10 +262,11 @@ export function AddApplication() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
           <div>
-            <label className={labelClass}>Resume Used</label>
+            <label htmlFor="entry-resumeUsed" className={labelClass}>Resume Used</label>
             <select
+              id="entry-resumeUsed"
               value={form.resumeUsed}
               onChange={(e) => setForm({ ...form, resumeUsed: e.target.value })}
               className={inputClass}
@@ -224,8 +277,9 @@ export function AddApplication() {
             </select>
           </div>
           <div>
-            <label className={labelClass}>Found Via</label>
+            <label htmlFor="entry-foundVia" className={labelClass}>Found Via</label>
             <select
+              id="entry-foundVia"
               value={form.foundVia}
               onChange={(e) => setForm({ ...form, foundVia: e.target.value })}
               className={inputClass}
@@ -237,11 +291,12 @@ export function AddApplication() {
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid gap-4 sm:grid-cols-3">
           <div>
-            <label className={labelClass}>Salary Min</label>
+            <label htmlFor="entry-salaryMin" className={labelClass}>Salary Min</label>
             <input
               type="number"
+              id="entry-salaryMin"
               value={form.salaryMin}
               onChange={(e) => setForm({ ...form, salaryMin: e.target.value })}
               className={inputClass}
@@ -249,9 +304,10 @@ export function AddApplication() {
             />
           </div>
           <div>
-            <label className={labelClass}>Salary Max</label>
+            <label htmlFor="entry-salaryMax" className={labelClass}>Salary Max</label>
             <input
               type="number"
+              id="entry-salaryMax"
               value={form.salaryMax}
               onChange={(e) => setForm({ ...form, salaryMax: e.target.value })}
               className={inputClass}
@@ -259,8 +315,9 @@ export function AddApplication() {
             />
           </div>
           <div>
-            <label className={labelClass}>Currency</label>
+            <label htmlFor="entry-salaryCurrency" className={labelClass}>Currency</label>
             <select
+              id="entry-salaryCurrency"
               value={form.salaryCurrency}
               onChange={(e) => setForm({ ...form, salaryCurrency: e.target.value })}
               className={inputClass}
@@ -273,8 +330,9 @@ export function AddApplication() {
         </div>
 
         <div>
-          <label className={labelClass}>Notes</label>
+          <label htmlFor="entry-companyNotes" className={labelClass}>Notes</label>
           <textarea
+            id="entry-companyNotes"
             value={form.companyNotes}
             onChange={(e) => setForm({ ...form, companyNotes: e.target.value })}
             className={inputClass}
@@ -282,6 +340,19 @@ export function AddApplication() {
             placeholder="Initial impressions, why this role interests you..."
           />
         </div>
+
+        {draft && (
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              required
+              className="mt-1"
+              checked={applied}
+              onChange={(event) => setApplied(event.target.checked)}
+            />
+            <span>I already applied for this role. This button only updates my tracker.</span>
+          </label>
+        )}
 
         {(duplicate || checkFailed) && (
           <div role="alert" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
@@ -299,11 +370,11 @@ export function AddApplication() {
         )}
         <button
           type="submit"
-          disabled={busy || scrapeMutation.isPending}
+          disabled={busy || scrapeMutation.isPending || Boolean(draft && !applied)}
           className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50"
         >
           {createMutation.isPending ? "Adding..." : duplicateCheck.isPending ? "Checking..." :
-            duplicate || checkFailed ? "Add anyway" : "Add Application"}
+            duplicate || checkFailed ? "Add anyway" : draft ? "Record application" : "Add Application"}
         </button>
         </fieldset>
       </form>
