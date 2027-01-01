@@ -28,12 +28,12 @@ With Docker Compose and a local `.env` file, run `docker compose up --build` fro
 
 ## Keep a recovery copy
 
-The final image runs compiled code as a non-root user. It checks `/api/health`
-and includes the migration SQL and snapshot command. The default UID and GID
-are both 1000. On Linux, set `TRACKER_UID` and `TRACKER_GID` to the IDs of the
-local account that can write your data folder and any existing database and
-journal files. Check the permissions on a copy before upgrading an existing
-root-owned installation.
+The image runs compiled code, checks `/api/health` and includes the migration
+SQL and snapshot command. Compose runs it as root, as earlier versions did, so
+an existing data folder stays writable. To run without root on Linux, give your
+account ownership of the data folder, its database and any journal files, then
+set `TRACKER_UID` and `TRACKER_GID` to that account's IDs. Without Compose, the
+image runs as user 1000.
 
 ## Full SQLite snapshot
 

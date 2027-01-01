@@ -1,8 +1,9 @@
 services:
   app:
     build: .
-    # Override these on Linux when the owner of ./data has different IDs.
-    user: "${TRACKER_UID:-1000}:${TRACKER_GID:-1000}"
+    # Root, as before, so an existing ./data stays writable after an upgrade.
+    # On Linux, set both to the IDs that own ./data to run without root.
+    user: "${TRACKER_UID:-0}:${TRACKER_GID:-0}"
     ports:
       - "127.0.0.1:44455:44455"
     volumes:
