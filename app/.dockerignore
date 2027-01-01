@@ -11,14 +11,16 @@ build
 *.tsbuildinfo
 
 # Local runtime data
-data/*.db
-data/*.db-journal
-data/*.db-wal
+data/
+**/data/
+**/*.applybase.json
+*.applybase.json
 
 # Environment files (templates are committed via .env.example)
 .env
-.env.local
-.env.*.local
+.env.*
+**/.env
+**/.env.*
 
 # Editor / OS cruft
 .DS_Store

@@ -4,7 +4,7 @@ import { getDb } from "./db/client.js";
 import { createApp } from "./app.js";
 
 const config = getConfig();
-const db = getDb();
+const db = await getDb();
 const app = createApp(db);
 
 app.listen(config.port, () => {

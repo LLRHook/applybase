@@ -6,6 +6,8 @@ export const jobs = sqliteTable("jobs", {
   title: text("title").notNull(),
   employer: text("employer").notNull(),
   jobUrl: text("job_url").notNull(),
+  canonicalUrl: text("canonical_url"),
+  normalizedKey: text("normalized_key"),
   location: text("location"),
   salary: text("salary"),
   jobDescription: text("job_description"),
@@ -36,5 +38,10 @@ export const jobs = sqliteTable("jobs", {
 }, (table) => [
   index("idx_jobs_created_at").on(table.createdAt),
   index("idx_jobs_applied_at").on(table.appliedAt),
+  index("idx_jobs_updated_at").on(table.updatedAt),
   index("idx_jobs_status").on(table.status),
+  index("idx_jobs_job_url").on(table.jobUrl),
+  index("idx_jobs_canonical_url").on(table.canonicalUrl),
+  index("idx_jobs_normalized_key").on(table.normalizedKey),
+  index("idx_jobs_follow_up").on(table.status, table.followUpDone, table.followUpDate),
 ]);

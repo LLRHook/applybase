@@ -3,5 +3,8 @@ dist/
 data/*.db
 data/*.db-journal
 data/*.db-wal
+data/*.db-shm
+data/*.json
+*.applybase.json
 .env
 *.tsbuildinfo

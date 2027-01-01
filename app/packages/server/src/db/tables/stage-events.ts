@@ -16,4 +16,7 @@ export const stageEvents = sqliteTable("stage_events", {
     .default(sql`(datetime('now'))`),
 }, (table) => [
   index("idx_stage_events_job_id").on(table.jobId),
+  index("idx_stage_events_created_at").on(table.createdAt),
+  index("idx_stage_events_job_stage_created").on(table.jobId, table.stage, table.createdAt),
+  index("idx_stage_events_stage_job").on(table.stage, table.jobId),
 ]);

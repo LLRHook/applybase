@@ -10,6 +10,9 @@ import {
   updateJobSchema,
   scrapeUrlSchema,
   checkDuplicateSchema,
+  bulkJobsSchema,
+  followUpActionSchema,
+  followUpQuerySchema,
   createStageEventSchema,
   renameResumeVariantSchema,
 } from "@jobsearch/shared";
@@ -82,7 +85,14 @@ export function jobsRoutes(db: DrizzleDB) {
     }
   });
 
-  // Check duplicate
+  router.post("/bulk", validate(bulkJobsSchema), async (req, res, next) => {
+    try {
+      res.json({ ok: true, data: await jobService.bulkAction(req.body) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   // Cascade-rename a resume variant across every job that uses it.
   // Called by the Settings page when the user edits a variant label so existing
   // applications stay tagged with the new name.
@@ -116,9 +126,9 @@ export function jobsRoutes(db: DrizzleDB) {
   });
 
   // Follow-ups needing attention
-  router.get("/follow-ups", async (_req, res, next) => {
+  router.get("/follow-ups", validate(followUpQuerySchema, "query"), async (req, res, next) => {
     try {
-      const followUps = await jobService.getFollowUps();
+      const followUps = await jobService.getFollowUps(req.query.today as string | undefined, req.query.fields === "summary");
       res.json({ ok: true, data: followUps });
     } catch (err) {
       next(err);
@@ -172,6 +182,15 @@ export function jobsRoutes(db: DrizzleDB) {
         jobId: Number(req.params.id),
       });
       res.json({ ok: true, data: event });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.patch("/:id/follow-up", validate(followUpActionSchema), async (req, res, next) => {
+    try {
+      await jobService.resolveFollowUp(Number(req.params.id), req.body);
+      res.json({ ok: true });
     } catch (err) {
       next(err);
     }

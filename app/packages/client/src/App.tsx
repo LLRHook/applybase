@@ -1,7 +1,8 @@
-import { useState, useEffect } from "react";
+import { lazy, Suspense, useState, useEffect } from "react";
 import { Routes, Route, NavLink, useNavigate, useLocation } from "react-router-dom";
 import {
   LayoutDashboard,
+  CalendarClock,
   PlusCircle,
   Briefcase,
   BarChart3,
@@ -9,16 +10,19 @@ import {
   Menu,
   X,
 } from "lucide-react";
-import { Dashboard } from "./pages/Dashboard.tsx";
-import { AddApplication } from "./pages/AddApplication.tsx";
-import { Applications } from "./pages/Applications.tsx";
-import { ApplicationDetail } from "./pages/ApplicationDetail.tsx";
-import { Analytics } from "./pages/Analytics.tsx";
-import { SettingsPage } from "./pages/Settings.tsx";
 import { cn } from "./lib/utils.ts";
+
+const Dashboard = lazy(() => import("./pages/Dashboard.tsx").then((m) => ({ default: m.Dashboard })));
+const FollowUps = lazy(() => import("./pages/FollowUps.tsx").then((m) => ({ default: m.FollowUps })));
+const AddApplication = lazy(() => import("./pages/AddApplication.tsx").then((m) => ({ default: m.AddApplication })));
+const Applications = lazy(() => import("./pages/Applications.tsx").then((m) => ({ default: m.Applications })));
+const ApplicationDetail = lazy(() => import("./pages/ApplicationDetail.tsx").then((m) => ({ default: m.ApplicationDetail })));
+const Analytics = lazy(() => import("./pages/Analytics.tsx").then((m) => ({ default: m.Analytics })));
+const SettingsPage = lazy(() => import("./pages/Settings.tsx").then((m) => ({ default: m.SettingsPage })));
 
 const navItems = [
   { to: "/", icon: LayoutDashboard, label: "Dashboard" },
+  { to: "/follow-ups", icon: CalendarClock, label: "Follow-ups" },
   { to: "/add", icon: PlusCircle, label: "Add Application" },
   { to: "/applications", icon: Briefcase, label: "Applications" },
   { to: "/analytics", icon: BarChart3, label: "Analytics" },
@@ -49,7 +53,7 @@ export function App() {
     <div className="flex h-screen">
       {/* Mobile header */}
       <div className="lg:hidden fixed top-0 left-0 right-0 h-14 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex items-center px-4 z-30">
-        <button onClick={() => setSidebarOpen(!sidebarOpen)} className="text-gray-600 dark:text-gray-300">
+        <button aria-label="Toggle navigation" onClick={() => setSidebarOpen(!sidebarOpen)} className="text-gray-600 dark:text-gray-300">
           {sidebarOpen ? <X size={24} /> : <Menu size={24} />}
         </button>
         <span className="ml-3 font-bold text-gray-900 dark:text-gray-100">Job Tracker</span>
@@ -100,21 +104,24 @@ export function App() {
       </nav>
 
       {/* Main content */}
-      <main className="flex-1 overflow-auto p-4 pt-18 lg:p-6 lg:pt-6">
-        <Routes>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/add" element={<AddApplication />} />
-          <Route path="/applications" element={<Applications />} />
-          <Route path="/applications/:id" element={<ApplicationDetail />} />
-          <Route path="/analytics" element={<Analytics />} />
-          <Route path="/settings" element={<SettingsPage />} />
-          <Route path="*" element={
-            <div className="flex flex-col items-center justify-center py-20 text-gray-500 dark:text-gray-400">
-              <p className="text-4xl font-bold mb-2">404</p>
-              <p className="text-sm">Page not found</p>
-            </div>
-          } />
-        </Routes>
+      <main className="flex-1 overflow-auto p-4 pt-[4.5rem] lg:p-6 lg:pt-6">
+        <Suspense fallback={<p role="status" className="text-sm text-gray-500">Loading…</p>}>
+          <Routes>
+            <Route path="/follow-ups" element={<FollowUps />} />
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/add" element={<AddApplication />} />
+            <Route path="/applications" element={<Applications />} />
+            <Route path="/applications/:id" element={<ApplicationDetail />} />
+            <Route path="/analytics" element={<Analytics />} />
+            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="*" element={
+              <div className="flex flex-col items-center justify-center py-20 text-gray-500 dark:text-gray-400">
+                <p className="text-4xl font-bold mb-2">404</p>
+                <p className="text-sm">Page not found</p>
+              </div>
+            } />
+          </Routes>
+        </Suspense>
       </main>
     </div>
   );

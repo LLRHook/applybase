@@ -20,6 +20,7 @@ import {
 } from "recharts";
 import CalendarHeatmap from "react-calendar-heatmap";
 import "react-calendar-heatmap/dist/styles.css";
+import { useToday } from "../lib/useFollowUps.ts";
 import { formatDuration } from "../lib/dates.ts";
 
 /* ── colour tokens ── */
@@ -80,7 +81,8 @@ function CustomTooltip({ active, payload, label }: any) {
 
 /* ── main page ── */
 export function Analytics() {
-  const { data: metrics } = useQuery({ queryKey: ["analytics", "dashboard"], queryFn: analyticsApi.dashboard });
+  const localDate = useToday();
+  const { data: metrics } = useQuery({ queryKey: ["analytics", "dashboard", localDate], queryFn: () => analyticsApi.dashboard(localDate) });
   const { data: funnel } = useQuery({ queryKey: ["analytics", "funnel"], queryFn: analyticsApi.funnel });
   const { data: resume = [] } = useQuery({ queryKey: ["analytics", "resume"], queryFn: analyticsApi.resume });
   const { data: sources = [] } = useQuery({ queryKey: ["analytics", "sources"], queryFn: analyticsApi.sources });

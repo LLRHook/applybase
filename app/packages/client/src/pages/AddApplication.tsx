@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate } from "react-router-dom";
 import { jobsApi } from "../api/jobs.api.ts";
 import { apiFetch } from "../api/client.ts";
 import { Loader2 } from "lucide-react";
@@ -16,6 +16,7 @@ const SOURCE_OPTIONS = [
 
 export function AddApplication() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [url, setUrl] = useState("");
 
   const { data: settings } = useQuery({
@@ -62,6 +63,8 @@ export function AddApplication() {
     mutationFn: (data: any) => jobsApi.create(data),
     onSuccess: (job) => {
       toast.success("Application added successfully");
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
       navigate(`/applications/${job.id}`);
     },
     onError: () => {
@@ -74,8 +77,26 @@ export function AddApplication() {
     scrapeMutation.mutate(url);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const duplicateCheck = useMutation({ mutationFn: jobsApi.checkDuplicate });
+  const checked = duplicateCheck.variables;
+  const samePosting = checked && checked.jobUrl === form.jobUrl &&
+    checked.employer === form.employer && checked.title === form.title;
+  const duplicate = samePosting && duplicateCheck.data;
+  const checkFailed = samePosting && duplicateCheck.isError;
+  const busy = createMutation.isPending || duplicateCheck.isPending;
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy || scrapeMutation.isPending) return;
+    if (!duplicate && !checkFailed) {
+      const { jobUrl, title, employer } = form;
+      try {
+        if (await duplicateCheck.mutateAsync({ jobUrl, title, employer })) return;
+      } catch {
+        // Let the user decide whether to continue without a check.
+        return;
+      }
+    }
     createMutation.mutate({
       ...form,
       jobUrl: form.jobUrl || url,
@@ -109,7 +130,7 @@ export function AddApplication() {
           />
           <button
             onClick={handleScrape}
-            disabled={!url || scrapeMutation.isPending}
+            disabled={!url || busy || scrapeMutation.isPending}
             className="px-4 py-2 bg-gray-800 dark:bg-gray-600 text-white rounded text-sm font-medium hover:bg-gray-900 dark:hover:bg-gray-500 disabled:opacity-50 flex-shrink-0"
           >
             {scrapeMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : "Scrape"}
@@ -123,13 +144,14 @@ export function AddApplication() {
       {/* Company logo preview after scrape */}
       {scrapeMutation.isSuccess && form.employer && (
         <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4 mb-6 flex items-center gap-3">
-          <CompanyLogo employer={form.employer} url={form.jobUrl || url} />
+          <CompanyLogo employer={form.employer} />
           {form.title && <span className="text-sm text-gray-500 dark:text-gray-400">- {form.title}</span>}
         </div>
       )}
 
       {/* Application Form */}
-      <form onSubmit={handleSubmit} className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4 space-y-4">
+      <form onSubmit={handleSubmit} className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 p-4">
+        <fieldset disabled={busy} className="space-y-4 min-w-0">
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className={labelClass}>Job Title *</label>
@@ -261,13 +283,29 @@ export function AddApplication() {
           />
         </div>
 
+        {(duplicate || checkFailed) && (
+          <div role="alert" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+            {duplicate ? (
+              <>
+                <p>{duplicate.matchType === "url"
+                  ? "You already saved this posting."
+                  : "You saved a role with the same title and company."}</p>
+                <Link className="underline" to={`/applications/${duplicate.id}`}>
+                  View {duplicate.title} at {duplicate.employer} ({duplicate.status})
+                </Link>
+              </>
+            ) : "Couldn’t check for duplicates. You can still save this application."}
+          </div>
+        )}
         <button
           type="submit"
-          disabled={createMutation.isPending}
+          disabled={busy || scrapeMutation.isPending}
           className="w-full px-4 py-2 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50"
         >
-          {createMutation.isPending ? "Adding..." : "Add Application"}
+          {createMutation.isPending ? "Adding..." : duplicateCheck.isPending ? "Checking..." :
+            duplicate || checkFailed ? "Add anyway" : "Add Application"}
         </button>
+        </fieldset>
       </form>
     </div>
   );

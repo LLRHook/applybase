@@ -2,7 +2,7 @@ services:
   app:
     build: .
     ports:
-      - "44455:44455"
+      - "127.0.0.1:44455:44455"
     volumes:
       - ./data:/app/data
     environment:

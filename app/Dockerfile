@@ -1,4 +1,4 @@
-FROM node:20-alpine AS builder
+FROM node:24-alpine
 WORKDIR /app
 
 COPY package*.json ./
@@ -10,11 +10,6 @@ RUN npm ci
 COPY . .
 RUN npm run build -w @jobsearch/client
 
-FROM node:20-alpine
-WORKDIR /app
-
-COPY --from=builder /app .
-RUN npm install --ignore-scripts
 RUN mkdir -p /app/data
 
 EXPOSE 44455
@@ -22,4 +17,4 @@ EXPOSE 44455
 ENV NODE_ENV=production
 ENV DATABASE_PATH=/app/data/jobsearch.db
 
-CMD ["sh", "-c", "npx tsx packages/server/src/db/migrate.ts && npx tsx scripts/seed.ts && npx tsx packages/server/src/index.ts"]
+CMD ["sh", "-c", "npm run db:migrate && exec node --import tsx packages/server/src/index.ts"]
