@@ -43,7 +43,7 @@ export function ApplicationDetail() {
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({ title: "", employer: "", jobUrl: "", location: "", resumeUsed: "", foundVia: "" });
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout>>();
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     return () => { if (saveTimerRef.current) clearTimeout(saveTimerRef.current); };
@@ -62,6 +62,7 @@ export function ApplicationDetail() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
       setSaveState("saved");
       saveTimerRef.current = setTimeout(() => setSaveState("idle"), 2000);
     },
@@ -76,6 +77,7 @@ export function ApplicationDetail() {
     onSuccess: (_, variables) => {
       toast.success(`Status changed to ${variables.status}`);
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
     },
     onError: () => {
       toast.error("Failed to update status");
@@ -86,6 +88,8 @@ export function ApplicationDetail() {
     mutationFn: () => jobsApi.delete(Number(id)),
     onSuccess: () => {
       toast.success("Application deleted");
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
       navigate("/applications");
     },
     onError: () => {
@@ -229,7 +233,7 @@ export function ApplicationDetail() {
         <div className="flex items-start justify-between mb-4">
           <div>
             <div className="flex items-center gap-3 mb-1">
-              <CompanyLogo employer={job.employer} url={job.jobUrl} />
+              <CompanyLogo employer={job.employer} />
               <h2 className="text-xl font-bold">{job.title}</h2>
               <a href={job.jobUrl} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:text-blue-700">
                 <ExternalLink size={16} />
@@ -373,6 +377,8 @@ export function ApplicationDetail() {
             <div className="flex items-center gap-3">
               <input
                 type="date"
+                aria-label="Follow-up date"
+                key={job.followUpDate}
                 defaultValue={job.followUpDate || ""}
                 onBlur={(e) => handleFieldBlur("followUpDate", e.target.value)}
                 className="border border-gray-300 dark:border-gray-600 rounded px-3 py-1.5 text-sm bg-white dark:bg-gray-800 dark:text-gray-100"

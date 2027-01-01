@@ -41,12 +41,17 @@ export function Applications() {
   const [page, setPage] = useState(0);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Reset to first page whenever filters change
-  useEffect(() => {
-    setPage(0);
-  }, [statusFilter, search]);
-
   const queryClient = useQueryClient();
+  function refreshApplications() {
+    setSelected(new Set());
+    queryClient.invalidateQueries({ queryKey: ["jobs"] });
+    queryClient.invalidateQueries({ queryKey: ["analytics"] });
+  }
+
+  useEffect(() => {
+    setSelected(new Set());
+    setStatusDropdownId(null);
+  }, [statusFilter, search, sortKey, sortDir, page, view]);
 
   // Close status dropdown on outside click
   useEffect(() => {
@@ -63,18 +68,16 @@ export function Applications() {
     mutationFn: (id: number) => jobsApi.delete(id),
     onSuccess: () => {
       toast.success("Application deleted");
-      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      refreshApplications();
     },
-    onError: () => {
-      toast.error("Failed to delete application");
-    },
+    onError: (err) => toast.error(err.message),
   });
 
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: number; data: any }) => jobsApi.update(id, data),
     onSuccess: () => {
       toast.success("Status updated");
-      queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      refreshApplications();
       setStatusDropdownId(null);
     },
     onError: () => {
@@ -82,32 +85,13 @@ export function Applications() {
     },
   });
 
-  const bulkDeleteMutation = useMutation({
-    mutationFn: async (ids: number[]) => {
-      await Promise.all(ids.map((id) => jobsApi.delete(id)));
+  const bulkMutation = useMutation({
+    mutationFn: jobsApi.bulk,
+    onSuccess: ({ affected, action }) => {
+      toast.success(`${affected} application(s) ${action === "archive" ? "archived" : "deleted"}`);
+      refreshApplications();
     },
-    onSuccess: () => {
-      toast.success(`${selected.size} application(s) deleted`);
-      setSelected(new Set());
-      queryClient.invalidateQueries({ queryKey: ["jobs"] });
-    },
-    onError: () => {
-      toast.error("Failed to delete some applications");
-    },
-  });
-
-  const bulkArchiveMutation = useMutation({
-    mutationFn: async (ids: number[]) => {
-      await Promise.all(ids.map((id) => jobsApi.update(id, { status: "archived" })));
-    },
-    onSuccess: () => {
-      toast.success(`${selected.size} application(s) archived`);
-      setSelected(new Set());
-      queryClient.invalidateQueries({ queryKey: ["jobs"] });
-    },
-    onError: () => {
-      toast.error("Failed to archive some applications");
-    },
+    onError: (err) => toast.error(err.message),
   });
 
   const handleDelete = (e: React.MouseEvent, id: number, title: string) => {
@@ -118,8 +102,9 @@ export function Applications() {
   const params: Record<string, string> = {
     limit: String(PAGE_SIZE),
     offset: String(page * PAGE_SIZE),
-    sortBy: "createdAt",
-    sortDir: "desc",
+    fields: "summary",
+    sortBy: sortKey,
+    sortDir,
   };
   if (statusFilter && statusFilter !== "all") {
     params.status = statusFilter;
@@ -128,8 +113,8 @@ export function Applications() {
   }
   if (search) params.search = search;
 
-  const { data: result, isLoading } = useQuery({
-    queryKey: ["jobs", "list", statusFilter, search, page],
+  const { data: result, isLoading, isError, refetch } = useQuery({
+    queryKey: ["jobs", "list", params],
     queryFn: () => jobsApi.list(params),
     // BoardView fires its own query; pausing the list query in board mode
     // avoids a redundant fetch on every toggle. The board mutation invalidates
@@ -140,23 +125,14 @@ export function Applications() {
   const total = result?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
-  // Client-side sort
-  const sortedJobs = [...jobs].sort((a: any, b: any) => {
-    let aVal = a[sortKey] ?? "";
-    let bVal = b[sortKey] ?? "";
-    if (sortKey === "appliedAt") {
-      aVal = aVal ? new Date(aVal).getTime() : 0;
-      bVal = bVal ? new Date(bVal).getTime() : 0;
-    } else {
-      aVal = String(aVal).toLowerCase();
-      bVal = String(bVal).toLowerCase();
-    }
-    if (aVal < bVal) return sortDir === "asc" ? -1 : 1;
-    if (aVal > bVal) return sortDir === "asc" ? 1 : -1;
-    return 0;
-  });
+  useEffect(() => {
+    if (result && page >= totalPages) setPage(totalPages - 1);
+  }, [result, page, totalPages]);
+
+  const selectedIds = jobs.filter((job) => selected.has(job.id)).map((job) => job.id);
 
   const handleSort = (key: SortKey) => {
+    setPage(0);
     if (sortKey === key) {
       setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     } else {
@@ -175,10 +151,10 @@ export function Applications() {
   }, []);
 
   const toggleAll = () => {
-    if (selected.size === sortedJobs.length) {
+    if (selectedIds.length === jobs.length) {
       setSelected(new Set());
     } else {
-      setSelected(new Set(sortedJobs.map((j: any) => j.id)));
+      setSelected(new Set(jobs.map((j: any) => j.id)));
     }
   };
 
@@ -187,12 +163,12 @@ export function Applications() {
     return (
       <th
         className="text-left px-4 py-2 font-medium text-gray-500 dark:text-gray-400 cursor-pointer select-none hover:text-gray-700 dark:hover:text-gray-200"
-        onClick={() => handleSort(sortKeyName)}
+        aria-sort={active ? (sortDir === "asc" ? "ascending" : "descending") : undefined}
       >
-        <span className="inline-flex items-center gap-1">
+        <button className="inline-flex items-center gap-1" onClick={() => handleSort(sortKeyName)}>
           {label}
           {active && (sortDir === "asc" ? <ChevronUp size={12} /> : <ChevronDown size={12} />)}
-        </span>
+        </button>
       </th>
     );
   }
@@ -246,7 +222,7 @@ export function Applications() {
         {view === "list" && (
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
+            onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
             className="border border-gray-300 dark:border-gray-600 rounded px-3 py-1.5 text-sm bg-white dark:bg-gray-800 dark:text-gray-100"
           >
             <option value="">All Active</option>
@@ -265,7 +241,7 @@ export function Applications() {
         <input
           type="text"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); setPage(0); }}
           placeholder="Search by title or company..."
           className="border border-gray-300 dark:border-gray-600 rounded px-3 py-1.5 text-sm flex-1 bg-white dark:bg-gray-800 dark:text-gray-100"
         />
@@ -273,13 +249,20 @@ export function Applications() {
 
       {view === "board" ? (
         <BoardView search={search} />
-      ) : isLoading ? (
+      ) : isError ? (
+        <EmptyState icon={Briefcase} title="Couldn’t load applications"
+          description="Check the connection and try again." action="Retry" onAction={() => refetch()} />
+      ) : isLoading || page >= totalPages ? (
         <div className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
           {Array.from({ length: 6 }).map((_, i) => (
             <SkeletonRow key={i} />
           ))}
         </div>
-      ) : sortedJobs.length === 0 ? (
+      ) : jobs.length === 0 && (search || (statusFilter && statusFilter !== "all")) ? (
+        <EmptyState icon={Briefcase} title="No matching applications"
+          description="Try another search or show all applications, including archived roles."
+          action="Clear filters" onAction={() => { setSearch(""); setStatusFilter("all"); setPage(0); }} />
+      ) : jobs.length === 0 ? (
         <EmptyState
           icon={Briefcase}
           title="No applications yet"
@@ -296,7 +279,8 @@ export function Applications() {
                   <th className="px-4 py-2 w-10">
                     <input
                       type="checkbox"
-                      checked={selected.size === sortedJobs.length && sortedJobs.length > 0}
+                      checked={selectedIds.length === jobs.length && jobs.length > 0}
+                      aria-label="Select all applications on this page"
                       onChange={toggleAll}
                       className="w-4 h-4"
                     />
@@ -304,14 +288,14 @@ export function Applications() {
                   <SortHeader label="Role" sortKeyName="title" />
                   <SortHeader label="Company" sortKeyName="employer" />
                   <SortHeader label="Status" sortKeyName="status" />
-                  <th className="text-left px-4 py-2 font-medium text-gray-500 dark:text-gray-400">Resume</th>
+                  <SortHeader label="Resume" sortKeyName="resumeUsed" />
                   <SortHeader label="Source" sortKeyName="foundVia" />
                   <SortHeader label="Applied" sortKeyName="appliedAt" />
                   <th className="w-10"></th>
                 </tr>
               </thead>
               <tbody>
-                {sortedJobs.map((job: any) => (
+                {jobs.map((job: any) => (
                   <tr
                     key={job.id}
                     className={cn(
@@ -324,6 +308,7 @@ export function Applications() {
                       <input
                         type="checkbox"
                         checked={selected.has(job.id)}
+                        aria-label={`Select ${job.title} at ${job.employer}`}
                         onChange={() => toggleSelect(job.id)}
                         className="w-4 h-4"
                       />
@@ -343,7 +328,7 @@ export function Applications() {
                       </div>
                     </td>
                     <td className="px-4 py-3 text-gray-600 dark:text-gray-300">
-                      <CompanyLogo employer={job.employer} url={job.jobUrl} />
+                      <CompanyLogo employer={job.employer} />
                     </td>
                     <td className="px-4 py-3 relative" onClick={(e) => e.stopPropagation()}>
                       <button onClick={() => setStatusDropdownId(statusDropdownId === job.id ? null : job.id)}>
@@ -422,22 +407,24 @@ export function Applications() {
           )}
 
           {/* Floating bulk action bar */}
-          {selected.size > 0 && (
+          {selectedIds.length > 0 && (
             <div className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-gray-900 dark:bg-gray-700 text-white rounded-lg shadow-xl px-6 py-3 flex items-center gap-4 z-30">
-              <span className="text-sm font-medium">{selected.size} selected</span>
+              <span className="text-sm font-medium">{selectedIds.length} selected</span>
               <button
+                disabled={bulkMutation.isPending}
                 onClick={() => {
-                  if (confirm(`Archive ${selected.size} application(s)?`))
-                    bulkArchiveMutation.mutate(Array.from(selected));
+                  if (confirm(`Archive ${selectedIds.length} application(s)?`))
+                    bulkMutation.mutate({ action: "archive", ids: selectedIds });
                 }}
                 className="px-3 py-1.5 bg-gray-700 dark:bg-gray-600 hover:bg-gray-600 dark:hover:bg-gray-500 rounded text-sm"
               >
                 Archive
               </button>
               <button
+                disabled={bulkMutation.isPending}
                 onClick={() => {
-                  if (confirm(`Delete ${selected.size} application(s) permanently?`))
-                    bulkDeleteMutation.mutate(Array.from(selected));
+                  if (confirm(`Delete ${selectedIds.length} application(s) permanently?`))
+                    bulkMutation.mutate({ action: "delete", ids: selectedIds });
                 }}
                 className="px-3 py-1.5 bg-red-600 hover:bg-red-700 rounded text-sm"
               >

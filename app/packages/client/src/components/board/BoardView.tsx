@@ -51,6 +51,7 @@ export function BoardView({ search }: { search: string }) {
   // hard-coded to the six visible columns — rejected/withdrawn/archived are
   // intentionally not on the board (use the List view for those).
   const params: Record<string, string> = {
+    fields: "summary",
     limit: "500",
     offset: "0",
     sortBy: "updatedAt",
@@ -75,6 +76,7 @@ export function BoardView({ search }: { search: string }) {
       jobsApi.update(id, { status }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["analytics"] });
     },
   });
 

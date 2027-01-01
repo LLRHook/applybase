@@ -57,6 +57,7 @@ export interface CreateJobInput {
 
 export interface Job extends CreateJobInput {
   id: number;
+  canonicalUrl?: string | null;
   status: JobStatus;
   interviewNotes?: string;
   talkingPoints?: string;
@@ -76,16 +77,42 @@ export interface JobDetail extends Job {
   stageEvents: import("./stage-event.js").StageEvent[];
 }
 
+export type JobSortField =
+  | "appliedAt"
+  | "createdAt"
+  | "updatedAt"
+  | "employer"
+  | "title"
+  | "status"
+  | "resumeUsed"
+  | "foundVia";
+
 export interface JobFilters {
   status?: JobStatus[];
   foundVia?: FoundViaSource[];
   resumeUsed?: ResumeVariant[];
   search?: string;
+  fields?: "summary" | "full";
   offset?: number;
   limit?: number;
-  sortBy?: "appliedAt" | "employer" | "updatedAt" | "createdAt";
+  sortBy?: JobSortField;
   sortDir?: "asc" | "desc";
 }
+
+export type BulkJobAction = "archive" | "delete" | "set_status";
+
+export interface BulkJobActionInput {
+  action: BulkJobAction;
+  ids: number[];
+  status?: JobStatus;
+}
+
+export interface BulkJobActionResult {
+  action: BulkJobAction;
+  affected: number;
+}
+
+export type DuplicateMatchType = "url" | "title_employer";
 
 // Any status can transition to any other status (user corrects mistakes)
 const ALL_STATUSES: JobStatus[] = [

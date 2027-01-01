@@ -39,16 +39,17 @@ That builds `template.tex` into `template.pdf` so you can see what you're starti
 
 A self-hosted Vite + React + Express + SQLite app for logging applications and watching the funnel. Add a job by URL (it scrapes title/company/location from most ATS pages), track status transitions through your hiring stages, schedule follow-up reminders, see analytics on response rate / interview rate / source performance / resume effectiveness.
 
+Before upgrading, stop the app and take a consistent SQLite backup. The [local guide](app/README.md) explains migrations and selective JSON export, preview and import. Those files contain application details and should stay private.
+
 ```bash
 cd app
-npm install
-cp .env.example .env
-npx tsx packages/server/src/db/migrate.ts
+npm ci
+npm run db:migrate
 npm run dev
-# → http://localhost:44455
+# → http://localhost:62279
 ```
 
-Or with Docker: `docker compose up --build` and open http://localhost:44455.
+For a local Docker installation, follow the [Compose instructions](app/README.md#docker-on-a-local-machine).
 
 **Two views, one page.** Switch between a sortable, searchable list and a Kanban board with drag-and-drop status changes. The URL persists the view (`?view=board`) so it survives reload. Cards show a "days in stage" badge that turns yellow at 7 days and red at 14, so stalled applications surface without needing a dedicated report.
 
@@ -57,6 +58,7 @@ Or with Docker: `docker compose up --build` and open http://localhost:44455.
 ### What's in the app
 
 - **Dashboard** — KPIs, a weekly applications chart, a follow-ups-due banner
+- **Follow-ups** — review due reminders, snooze one day or mark a follow-up done while keeping the application
 - **Applications** — paginated list with filter, search, sort, bulk archive — plus the Kanban board view above
 - **Application Detail** — status timeline, Notes tab (company research, talking points, questions, interview notes), Salary/Offer tab (range, offer amount, equity, negotiation notes)
 - **Add Application** — paste a URL, the form auto-scrapes title/company/location from most ATS pages
@@ -95,7 +97,7 @@ That's the entire loop. No AI per application, no per-recruiter tailoring, no ma
 ## Requirements
 
 - **`resume/`** — a LaTeX distribution with `pdflatex`. Optionally `pdfinfo` from poppler-utils for the build script's page-count enforcement. See [`resume/README.md`](resume/README.md) for OS-specific install commands.
-- **`app/`** — Node 20+ and npm. SQLite is bundled via `@libsql/client`. Docker is optional.
+- **`app/`** — Node 24 and npm. SQLite is bundled via `@libsql/client`. Docker is optional.
 
 The two pieces share nothing at the dependency level, so you can install either one on its own.
 

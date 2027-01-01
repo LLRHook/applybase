@@ -1,10 +1,9 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "react-router-dom";
 import { analyticsApi } from "../api/analytics.api.ts";
-import { jobsApi } from "../api/jobs.api.ts";
+import { useFollowUps } from "../lib/useFollowUps.ts";
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from "recharts";
 import { Bell } from "lucide-react";
-import { toast } from "sonner";
 import { relativeDate, shortDate, formatDuration } from "../lib/dates.ts";
 import { SkeletonCard } from "../components/ui/Skeleton.tsx";
 
@@ -20,11 +19,12 @@ function StatCard({ label, value, sub }: { label: string; value: string | number
 
 export function Dashboard() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const { today, query, change } = useFollowUps();
+  const followUps = query.data ?? [];
 
   const { data: metrics, isLoading: metricsLoading } = useQuery({
-    queryKey: ["analytics", "dashboard"],
-    queryFn: analyticsApi.dashboard,
+    queryKey: ["analytics", "dashboard", today],
+    queryFn: () => analyticsApi.dashboard(today),
   });
   const { data: velocity = [], isLoading: velocityLoading } = useQuery({
     queryKey: ["analytics", "velocity"],
@@ -33,22 +33,6 @@ export function Dashboard() {
   const { data: activity = [], isLoading: activityLoading } = useQuery({
     queryKey: ["analytics", "activity"],
     queryFn: analyticsApi.activity,
-  });
-  const { data: followUps = [] } = useQuery({
-    queryKey: ["jobs", "follow-ups"],
-    queryFn: jobsApi.followUps,
-  });
-
-  const markFollowedUp = useMutation({
-    mutationFn: (id: number) => jobsApi.markFollowedUp(id),
-    onSuccess: () => {
-      toast.success("Follow-up marked as done");
-      queryClient.invalidateQueries({ queryKey: ["jobs"] });
-      queryClient.invalidateQueries({ queryKey: ["analytics"] });
-    },
-    onError: () => {
-      toast.error("Failed to mark follow-up as done");
-    },
   });
 
   return (
@@ -82,14 +66,18 @@ export function Dashboard() {
       )}
 
       {/* Follow-ups due */}
+      {query.isError && (
+        <Link to="/follow-ups" className="block mb-4 underline">Couldn’t load reminders. Open follow-ups to retry.</Link>
+      )}
       {followUps.length > 0 && (
         <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-700 rounded-lg p-4 mb-6">
           <h3 className="font-medium flex items-center gap-2 mb-2">
             <Bell size={16} className="text-yellow-600 dark:text-yellow-400" />
             Follow-ups Due ({followUps.length})
+            <Link className="ml-auto text-sm text-blue-700 dark:text-blue-400 hover:underline" to="/follow-ups">View all follow-ups</Link>
           </h3>
           <div className="space-y-1">
-            {followUps.slice(0, 5).map((job: any) => (
+            {followUps.slice(0, 5).map((job) => (
               <div key={job.id} className="flex items-center justify-between text-sm">
                 <span
                   className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
@@ -98,7 +86,8 @@ export function Dashboard() {
                   {job.title} @ {job.employer}
                 </span>
                 <button
-                  onClick={() => markFollowedUp.mutate(job.id)}
+                  disabled={change.isPending}
+                  onClick={() => change.mutate({ id: job.id, action: "clear", expectedDate: job.followUpDate, today })}
                   className="text-xs text-gray-500 dark:text-gray-400 hover:text-green-600 dark:hover:text-green-400"
                 >
                   Mark Done

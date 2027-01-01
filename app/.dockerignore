@@ -9,16 +9,19 @@ build
 .cache
 .vite
 *.tsbuildinfo
+**/*.tsbuildinfo
 
 # Local runtime data
-data/*.db
-data/*.db-journal
-data/*.db-wal
+data/
+**/data/
+**/*.applybase.json
+*.applybase.json
 
 # Environment files (templates are committed via .env.example)
 .env
-.env.local
-.env.*.local
+.env.*
+**/.env
+**/.env.*
 
 # Editor / OS cruft
 .DS_Store
@@ -27,3 +30,16 @@ Thumbs.db
 .idea
 .git
 .gitignore
+
+# Keep database files, SQLite journals and user exports outside all build stages.
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite-*
+**/*.sqlite3
+**/*.sqlite3-*
+**/*.db3
+**/*.db3-*
+**/*.snapshot
+**/*.sqlite.bak
+**/.applybase-copy-*

@@ -31,10 +31,20 @@ export const jobFiltersSchema = z.object({
     z.array(z.string().min(1)).optional(),
   ),
   search: z.string().optional(),
-  offset: z.coerce.number().min(0).default(0),
-  limit: z.coerce.number().min(1).max(500).default(20),
+  fields: z.enum(["summary", "full"]).optional(),
+  offset: z.coerce.number().int().min(0).default(0),
+  limit: z.coerce.number().int().min(1).max(500).default(20),
   sortBy: z
-    .enum(["appliedAt", "employer", "updatedAt", "createdAt"])
+    .enum([
+      "appliedAt",
+      "employer",
+      "updatedAt",
+      "createdAt",
+      "title",
+      "status",
+      "resumeUsed",
+      "foundVia",
+    ])
     .default("createdAt"),
   sortDir: z.enum(["asc", "desc"]).default("desc"),
 });
@@ -61,19 +71,46 @@ export const updateJobSchema = z.object({
   offerEquity: z.string().nullable().optional(),
   offerNotes: z.string().nullable().optional(),
   negotiationNotes: z.string().nullable().optional(),
-  followUpDate: z.string().nullable().optional(),
+  followUpDate: z.string().date().nullable().optional(),
   followUpDone: z.boolean().optional(),
 });
+
+export const followUpQuerySchema = z.object({
+  today: z.string().date().optional(),
+  fields: z.enum(["summary", "full"]).optional(),
+});
+
+export const followUpActionSchema = z.object({
+  today: z.string().date(),
+  expectedDate: z.string().min(1),
+  action: z.enum(["snooze", "clear"]),
+});
+
+export type FollowUpAction = z.infer<typeof followUpActionSchema>;
 
 export const scrapeUrlSchema = z.object({
   url: z.string().url(),
 });
 
 export const checkDuplicateSchema = z.object({
-  jobUrl: z.string().url().optional(),
+  jobUrl: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.string().url().optional(),
+  ),
   title: z.string().optional(),
   employer: z.string().optional(),
 });
+
+export const bulkJobsSchema = z
+  .object({
+    action: z.enum(["archive", "delete", "set_status"]),
+    ids: z.array(z.number().int().positive()).min(1).max(500),
+    status: z.enum(JOB_STATUSES).optional(),
+  })
+  .refine((v) => v.action !== "set_status" || Boolean(v.status), {
+    message: "status is required when action is set_status",
+    path: ["status"],
+  });
 
 export const renameResumeVariantSchema = z.object({
   from: z.string().min(1),

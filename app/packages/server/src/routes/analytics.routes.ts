@@ -1,3 +1,5 @@
+import { followUpQuerySchema } from "@jobsearch/shared";
+import { validate } from "../middleware/validate.js";
 import { Router } from "express";
 import type { DrizzleDB } from "../db/client.js";
 import { AnalyticsService } from "../services/analytics.service.js";
@@ -6,9 +8,9 @@ export function analyticsRoutes(db: DrizzleDB) {
   const router = Router();
   const service = new AnalyticsService(db);
 
-  router.get("/dashboard", async (_req, res, next) => {
+  router.get("/dashboard", validate(followUpQuerySchema, "query"), async (req, res, next) => {
     try {
-      const metrics = await service.getDashboard();
+      const metrics = await service.getDashboard(req.query.today as string | undefined);
       res.json({ ok: true, data: metrics });
     } catch (err) {
       next(err);

@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { createClient } from "@libsql/client";
+import { backfillCanonicalFields } from "../packages/server/src/db/migrate.js";
 
 // Bulk demo seed: ~250 backdated job applications spread over the last 90 days,
 // across realistic statuses, employers, resumes, and sources. Used to populate
@@ -200,6 +201,7 @@ async function main() {
     }
   }
 
+  await backfillCanonicalFields(client);
   console.log(`Done. Inserted ${TARGET} jobs.`);
 }
 

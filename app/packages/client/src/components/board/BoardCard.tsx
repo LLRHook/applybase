@@ -22,7 +22,7 @@ function CardContents({ job }: { job: BoardCardJob }) {
     <>
       <div className="flex items-start gap-2">
         <div className="shrink-0">
-          <CompanyLogo employer={job.employer} url={job.jobUrl} />
+          <CompanyLogo employer={job.employer} />
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">

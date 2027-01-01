@@ -1,25 +1,37 @@
 import { resolve } from "path";
-import { createClient } from "@libsql/client";
+import { createClient, type Client } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import * as schema from "./schema.js";
-import { getConfig } from "../lib/config.js";
 
-let db: ReturnType<typeof createDb> | null = null;
+let db: ReturnType<typeof createDbFromClient> | null = null;
 
-function createDb() {
+export async function configureSqlitePragmas(client: Client, isMemory = false): Promise<void> {
+  await client.execute("PRAGMA foreign_keys = ON");
+  if (!isMemory) {
+    await client.execute("PRAGMA journal_mode = WAL");
+  }
+}
+
+export function createDbFromClient(client: Client) {
+  return drizzle(client, { schema });
+}
+
+async function createDb() {
+  const { getConfig } = await import("../lib/config.js");
   const config = getConfig();
   const absPath = resolve(config.databasePath);
   const client = createClient({
     url: `file:${absPath}`,
   });
-  return drizzle(client, { schema });
+  await configureSqlitePragmas(client);
+  return createDbFromClient(client);
 }
 
-export function getDb() {
+export async function getDb() {
   if (!db) {
-    db = createDb();
+    db = await createDb();
   }
   return db;
 }
 
-export type DrizzleDB = ReturnType<typeof getDb>;
+export type DrizzleDB = ReturnType<typeof createDbFromClient>;

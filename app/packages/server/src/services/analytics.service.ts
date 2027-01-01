@@ -1,3 +1,5 @@
+import { desc, eq, ne, and, min, sql, count, asc } from "drizzle-orm";
+import { dueFollowUps } from "./job.service.js";
 import type { DrizzleDB } from "../db/client.js";
 import { jobs, stageEvents } from "../db/schema.js";
 import type { DashboardMetrics, FunnelData, ResumeEffectiveness, SourceStats, VelocityData, ActivityItem, HeatmapDay } from "@jobsearch/shared";
@@ -9,12 +11,6 @@ function startOfWeek(): string {
   return d.toISOString();
 }
 
-function weeksAgo(n: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - n * 7);
-  return d.toISOString().split("T")[0];
-}
-
 function isoWeek(dateStr: string): string {
   const d = new Date(dateStr);
   d.setDate(d.getDate() - d.getDay());
@@ -24,122 +20,76 @@ function isoWeek(dateStr: string): string {
 export class AnalyticsService {
   constructor(private db: DrizzleDB) {}
 
-  async getDashboard(): Promise<DashboardMetrics> {
-    const allJobs = await this.db.select().from(jobs);
-    const allEvents = await this.db.select().from(stageEvents);
-    const weekStart = startOfWeek();
+  async getDashboard(today = new Date().toISOString().slice(0, 10)): Promise<DashboardMetrics> {
+    const [stats] = await this.db.select({
+      totalApplied: count(),
+      appliedThisWeek: sql<number>`count(*) filter (where ${jobs.createdAt} >= ${startOfWeek()})`,
+      progressed: sql<number>`count(*) filter (where ${jobs.status} != 'applied')`,
+      activeInterviews: sql<number>`count(*) filter (where ${jobs.status} in ('technical', 'onsite'))`,
+      offers: sql<number>`count(*) filter (where ${jobs.status} = 'offer')`,
+      followUpsDue: sql<number>`count(*) filter (where ${dueFollowUps(today)})`,
+    }).from(jobs);
 
-    const totalApplied = allJobs.length;
-    const appliedThisWeek = allJobs.filter((j) => j.createdAt >= weekStart).length;
-
-    const progressed = allJobs.filter((j) => j.status !== "applied");
-    const responseRate = totalApplied > 0 ? Math.round((progressed.length / totalApplied) * 100) : 0;
-
-    // Average response time: ms between creation and first non-"applied" stage event.
-    // Both timestamps come from the same SQLite `datetime('now')` source, so parsing
-    // them as JS Dates and subtracting cancels any timezone offset on both sides.
-    const responseTimesMs: number[] = [];
-    for (const job of progressed) {
-      const firstResponse = allEvents
-        .filter((e) => e.jobId === job.id && e.stage !== "applied")
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
-      if (firstResponse) {
-        const ms = new Date(firstResponse.createdAt).getTime() - new Date(job.createdAt).getTime();
-        responseTimesMs.push(Math.max(0, ms));
-      }
-    }
-    const avgResponseTimeMs = responseTimesMs.length > 0
-      ? Math.round(responseTimesMs.reduce((a, b) => a + b, 0) / responseTimesMs.length)
-      : 0;
-
-    // "Active interviews" counts jobs in a true interview loop (technical or onsite).
-    // Screening is excluded — it's a recruiter phone-screen/resume-review step that
-    // happens before actual interviewing begins in most hiring funnels.
-    const activeInterviews = allJobs.filter((j) =>
-      ["technical", "onsite"].includes(j.status),
-    ).length;
-    const offers = allJobs.filter((j) => j.status === "offer").length;
-
-    const today = new Date().toISOString().split("T")[0];
-    const followUpsDue = allJobs.filter(
-      (j) =>
-        ["applied", "screening", "technical", "onsite"].includes(j.status) &&
-        !j.followUpDone &&
-        j.followUpDate &&
-        j.followUpDate <= today,
-    ).length;
-
-    return { appliedThisWeek, totalApplied, responseRate, avgResponseTimeMs, activeInterviews, offers, followUpsDue };
+    // Keep JS timestamp parsing for both legacy SQLite and ISO timestamps.
+    const firstResponses = await this.db.select({
+      createdAt: jobs.createdAt, respondedAt: min(stageEvents.createdAt),
+    }).from(jobs).innerJoin(stageEvents, eq(stageEvents.jobId, jobs.id))
+      .where(and(ne(jobs.status, "applied"), ne(stageEvents.stage, "applied")))
+      .groupBy(jobs.id);
+    const totalMs = firstResponses.reduce((sum, row) =>
+      sum + Math.max(0, Date.parse(row.respondedAt!) - Date.parse(row.createdAt)), 0);
+    const { progressed, ...metrics } = stats;
+    return {
+      ...metrics,
+      responseRate: stats.totalApplied ? Math.round((progressed / stats.totalApplied) * 100) : 0,
+      avgResponseTimeMs: firstResponses.length ? Math.round(totalMs / firstResponses.length) : 0,
+    };
   }
 
   async getFunnel(): Promise<FunnelData> {
-    const allJobs = await this.db.select().from(jobs);
-    const allEvents = await this.db.select().from(stageEvents);
-
-    // Count jobs that reached each stage (via stage events or current status)
-    const reached = (stage: string) => {
-      const byEvent = new Set(allEvents.filter((e) => e.stage === stage).map((e) => e.jobId));
-      const byStatus = allJobs.filter((j) => j.status === stage).map((j) => j.id);
-      byStatus.forEach((id) => byEvent.add(id));
-      return byEvent.size;
-    };
-
+    // UNION deduplicates repeat visits and a matching current status.
+    const rows = await this.db.all<{ stage: string; total: number }>(sql`
+      SELECT stage, count(*) AS total FROM (
+        SELECT stage, job_id FROM stage_events
+        UNION SELECT status, id FROM jobs
+      ) GROUP BY stage
+    `);
+    const counts = new Map(rows.map(({ stage, total }) => [stage, total]));
+    const [{ applied }] = await this.db.select({ applied: count() }).from(jobs);
     return {
-      applied: allJobs.length,
-      screening: reached("screening"),
-      technical: reached("technical"),
-      onsite: reached("onsite"),
-      offer: reached("offer"),
-      accepted: reached("accepted"),
+      applied,
+      screening: counts.get("screening") ?? 0,
+      technical: counts.get("technical") ?? 0,
+      onsite: counts.get("onsite") ?? 0,
+      offer: counts.get("offer") ?? 0,
+      accepted: counts.get("accepted") ?? 0,
     };
+  }
+
+  private async groupApplications(column: typeof jobs.resumeUsed | typeof jobs.foundVia) {
+    const label = sql<string>`coalesce(nullif(${column}, ''), 'unspecified')`;
+    const rows = await this.db.select({
+      label,
+      applied: count(),
+      responses: sql<number>`count(*) filter (where ${jobs.status} not in ('applied', 'rejected', 'withdrawn'))`,
+    }).from(jobs).groupBy(label).orderBy(asc(min(jobs.id)));
+    return rows.map((row) => ({
+      ...row, responseRate: Math.round((row.responses / row.applied) * 100),
+    }));
   }
 
   async getResumeEffectiveness(): Promise<ResumeEffectiveness[]> {
-    const allJobs = await this.db.select().from(jobs);
-    const grouped = new Map<string, { applied: number; responses: number }>();
-
-    for (const job of allJobs) {
-      const resume = job.resumeUsed || "unspecified";
-      if (!grouped.has(resume)) grouped.set(resume, { applied: 0, responses: 0 });
-      const g = grouped.get(resume)!;
-      g.applied++;
-      if (job.status !== "applied" && job.status !== "rejected" && job.status !== "withdrawn") {
-        g.responses++;
-      }
-    }
-
-    return Array.from(grouped.entries()).map(([resume, data]) => ({
-      resume,
-      applied: data.applied,
-      responses: data.responses,
-      responseRate: data.applied > 0 ? Math.round((data.responses / data.applied) * 100) : 0,
-    }));
+    const groups = await this.groupApplications(jobs.resumeUsed);
+    return groups.map(({ label, ...stats }) => ({ resume: label, ...stats }));
   }
 
   async getSourceStats(): Promise<SourceStats[]> {
-    const allJobs = await this.db.select().from(jobs);
-    const grouped = new Map<string, { applied: number; responseCount: number }>();
-
-    for (const job of allJobs) {
-      const source = job.foundVia || "unspecified";
-      if (!grouped.has(source)) grouped.set(source, { applied: 0, responseCount: 0 });
-      const g = grouped.get(source)!;
-      g.applied++;
-      if (job.status !== "applied" && job.status !== "rejected" && job.status !== "withdrawn") {
-        g.responseCount++;
-      }
-    }
-
-    return Array.from(grouped.entries()).map(([source, data]) => ({
-      source,
-      applied: data.applied,
-      responseCount: data.responseCount,
-      responseRate: data.applied > 0 ? Math.round((data.responseCount / data.applied) * 100) : 0,
-    }));
+    const groups = await this.groupApplications(jobs.foundVia);
+    return groups.map(({ label, responses, ...stats }) => ({ source: label, responseCount: responses, ...stats }));
   }
 
   async getVelocity(): Promise<VelocityData[]> {
-    const allJobs = await this.db.select().from(jobs);
+    const allJobs = await this.db.select({ createdAt: jobs.createdAt, status: jobs.status }).from(jobs);
     if (allJobs.length === 0) return [];
 
     // Find the earliest application date
@@ -172,40 +122,21 @@ export class AnalyticsService {
   }
 
   async getRecentActivity(limit = 20): Promise<ActivityItem[]> {
-    const allJobs = await this.db.select().from(jobs);
-    const allEvents = await this.db.select().from(stageEvents);
+    const events = await this.db.select({
+      id: stageEvents.id, jobId: stageEvents.jobId, stage: stageEvents.stage,
+      timestamp: stageEvents.createdAt, title: jobs.title, employer: jobs.employer,
+    }).from(stageEvents).innerJoin(jobs, eq(jobs.id, stageEvents.jobId))
+      .orderBy(desc(stageEvents.createdAt), desc(stageEvents.id)).limit(limit);
 
-    const jobMap = new Map(allJobs.map((j) => [j.id, j]));
-    const items: ActivityItem[] = [];
-
-    for (const event of allEvents) {
-      const job = jobMap.get(event.jobId);
-      if (!job) continue;
-      items.push({
-        id: event.id,
-        type: event.stage === "applied" ? "applied" : "status_change",
-        jobId: event.jobId,
-        title: job.title,
-        employer: job.employer,
-        detail: event.stage === "applied" ? "Application submitted" : `Status → ${event.stage}`,
-        timestamp: event.createdAt,
-      });
-    }
-
-    return items.sort((a, b) => b.timestamp.localeCompare(a.timestamp)).slice(0, limit);
+    return events.map(({ stage, ...event }) => ({
+      ...event,
+      type: stage === "applied" ? "applied" : "status_change",
+      detail: stage === "applied" ? "Application submitted" : `Status → ${stage}`,
+    }));
   }
 
   async getHeatmap(): Promise<HeatmapDay[]> {
-    const allJobs = await this.db.select().from(jobs);
-    const counts = new Map<string, number>();
-
-    for (const job of allJobs) {
-      const date = (job.appliedAt || job.createdAt).split("T")[0];
-      counts.set(date, (counts.get(date) || 0) + 1);
-    }
-
-    return Array.from(counts.entries())
-      .map(([date, count]) => ({ date, count }))
-      .sort((a, b) => a.date.localeCompare(b.date));
+    const date = sql<string>`substr(coalesce(nullif(${jobs.appliedAt}, ''), ${jobs.createdAt}), 1, 10)`;
+    return this.db.select({ date, count: count() }).from(jobs).groupBy(date).orderBy(asc(date));
   }
 }
